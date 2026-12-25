@@ -429,8 +429,7 @@ test('migration rollback, crash/restart resume, and egress revocation on config 
   });
 
   let batches = 0;
-  let notifyBatch2;
-  const batch2Ready = new Promise(resolve => { notifyBatch2 = resolve; });
+  let batch2Reached = false;
   let releaseGate;
   const gate = new Promise(resolve => { releaseGate = resolve; });
   t.after(() => releaseGate?.());
@@ -441,7 +440,7 @@ test('migration rollback, crash/restart resume, and egress revocation on config 
     resolve: async (texts) => {
       batches++;
       if (batches === 2) {
-        notifyBatch2();
+        batch2Reached = true;
         await gate;
       }
       return texts.map(() => makeVector(2, 1024, 3));
@@ -481,7 +480,7 @@ test('migration rollback, crash/restart resume, and egress revocation on config 
 
   // Start 512 -> 1024, pause at batch 2 (16 rows in gen 2).
   await engine2.updateConfig(ownerCtx, { embedding: p1024Paused });
-  await batch2Ready;
+  await until(() => batch2Reached, 'batch 2 ready');
   await until(() => ro.prepare('SELECT count(*) FROM memory_vectors WHERE generation = 2').pluck().get() === 16, '16 pending rows');
 
   // Roll back to p512 mid-migration!
@@ -496,8 +495,7 @@ test('migration rollback, crash/restart resume, and egress revocation on config 
 
   // Now test crash/restart resume: switch to a fresh paused 1024d provider, commit 16 rows, then dispose & reopen.
   let batchesB = 0;
-  let notifyBatch2B;
-  const batch2BReady = new Promise(resolve => { notifyBatch2B = resolve; });
+  let batch2BReached = false;
   let releaseGateB;
   const gateB = new Promise(resolve => { releaseGateB = resolve; });
   t.after(() => releaseGateB?.());
@@ -507,14 +505,14 @@ test('migration rollback, crash/restart resume, and egress revocation on config 
     resolve: async (texts) => {
       batchesB++;
       if (batchesB === 2) {
-        notifyBatch2B();
+        batch2BReached = true;
         await gateB;
       }
       return texts.map(() => makeVector(3, 1024, 3));
     },
   });
   await engine2.updateConfig(ownerCtx, { embedding: p1024Crash });
-  await batch2BReady;
+  await until(() => batch2BReached, 'batch 2B ready');
   await until(() => ro.prepare('SELECT count(*) FROM memory_vectors WHERE generation = 2').pluck().get() === 16, '16 rows before restart');
 
   await registry.shutdownAll();

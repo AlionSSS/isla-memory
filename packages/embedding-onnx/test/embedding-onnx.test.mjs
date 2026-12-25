@@ -508,16 +508,22 @@ test('Core integration: multi-bot shared ONNX pool, idle release, and 512d -> 10
       });
 
       const models = await modelServer(t);
-      const extractFacts = (body) => {
-        const { episodes } = JSON.parse(prompts(body).userPrompt);
+      const extractEpisodes = (body) => {
+        const rows = prompts(body).userPrompt
+          .split('\n')
+          .filter((line) => line.startsWith('{'))
+          .map((line) => JSON.parse(line))
+          .filter((row) => !row.ctx);
         return JSON.stringify({
-          claims: episodes.map((row) => ({
-            content: '用户在深夜咖啡馆点了冰美式',
-            kind: 'habit',
-            subject: [],
-            relation: null,
-            sourceMessageIds: [row.messageId],
-            factValidUntil: null,
+          episodes: rows.map((row) => ({
+            topic: '深夜咖啡馆点冰美式',
+            summary: '用户在深夜咖啡馆点了冰美式',
+            outcome: 'resolved',
+            salienceScore: 2,
+            eventDateStart: '2026-12-08',
+            eventDateEnd: '2026-12-08',
+            participantIds: row.uid ? [row.uid] : [],
+            sourceMessageIds: [row.id],
           })),
         });
       };
@@ -528,7 +534,7 @@ test('Core integration: multi-bot shared ONNX pool, idle release, and 512d -> 10
           join(dir, 'data'),
           {
             collection: { allowExternalCloudModels: false },
-            extractorLlm: models.extract(extractFacts),
+            extractorLlm: models.extract(extractEpisodes),
             embedding: base512,
             triggers: {
               pollIntervalMs: 10,
@@ -540,18 +546,23 @@ test('Core integration: multi-bot shared ONNX pool, idle release, and 512d -> 10
           },
           {
             botConfigOverrides: {
-              'default:bot-b': { embedding: shared512ForBotB },
+              'default_bot-b': { embedding: shared512ForBotB },
             },
           },
         );
 
-        const engineA = await registry.getEngine({ selfId: 'bot-a' });
-        const engineB = await registry.getEngine({ selfId: 'bot-b' });
+        const botA = { platform: 'default', accountId: 'bot-a' };
+        const botB = { platform: 'default', accountId: 'bot-b' };
+        await registry.createRobot({ botId: 'default_bot-a', ...botA });
+        await registry.createRobot({ botId: 'default_bot-b', ...botB });
+        const engineA = await registry.getEngine(botA);
+        const engineB = await registry.getEngine(botB);
         const now = Date.now();
 
-        for (const [engine, selfId] of [[engineA, 'bot-a'], [engineB, 'bot-b']]) {
+        for (const [engine, bot, provider] of [[engineA, botA, base512], [engineB, botB, shared512ForBotB]]) {
           await engine.handleOneBotEvent({
-            self_id: selfId,
+            platform: bot.platform,
+            self_id: bot.accountId,
             post_type: 'message',
             message_type: 'group',
             group_id: '10',
@@ -560,54 +571,56 @@ test('Core integration: multi-bot shared ONNX pool, idle release, and 512d -> 10
             time: now - 300_000,
             message: '今晚在深夜咖啡馆点冰美式',
           });
-          for (let i = 0; i < 120; i++) {
+          const beforeBatches = provider.getStats().batches;
+          let indexed = false;
+          for (let i = 0; i < 200; i++) {
             const ctx = registry.createAccessContext(
-              { selfId },
+              bot,
               { requesterId: '100', role: 'user', capabilities: ['read_memory'], messageType: 'group', chatId: '10' },
             );
-            const probe = await engine.retrieveContext(ctx, { queries: ['深夜咖啡馆'] });
-            if (probe.memories.some((m) => m.content.includes('深夜咖啡馆') && (m.source === 'vector' || m.source === 'hybrid'))) {
+            const probe = await engine.searchMemory(ctx, { keywords: ['深夜咖啡馆'] });
+            if (provider.getStats().batches > beforeBatches && probe.items.some((m) => m.content.includes('深夜咖啡馆'))) {
+              indexed = true;
               break;
             }
             await delay(15);
           }
+          assert.equal(indexed, true, `expected ${bot.accountId} episode to be extracted and embedded`);
         }
 
         // Two bots shared one ONNX InferenceSession
         assert.equal(state.creates, 1);
 
         const ctxA = registry.createAccessContext(
-          { selfId: 'bot-a' },
+          botA,
           { requesterId: '100', role: 'user', capabilities: ['read_memory'], messageType: 'group', chatId: '10' },
         );
         const ownerCtxA = registry.createAccessContext(
-          { selfId: 'bot-a' },
+          botA,
           { requesterId: 'owner', role: 'bot_owner', capabilities: ['read_memory', 'write_governance'], messageType: 'group', chatId: '10' },
         );
 
-        const resBeforeIdle = await engineA.retrieveContext(ctxA, { queries: ['深夜咖啡馆'] });
-        assert.ok(
-          resBeforeIdle.memories.some((m) => m.content.includes('深夜咖啡馆') && (m.source === 'vector' || m.source === 'hybrid')),
-        );
+        const batchesBeforeIdle = base512.getStats().batches;
+        const resBeforeIdle = await engineA.searchMemory(ctxA, { keywords: ['深夜咖啡馆'] });
+        assert.ok(resBeforeIdle.items.some((m) => m.content.includes('深夜咖啡馆')));
+        assert.ok(base512.getStats().batches > batchesBeforeIdle);
 
-        // Idle release unloads native session cleanly, then retrieveContext transparently reloads it
+        // Idle release unloads native session cleanly, then searchMemory transparently reloads it
         await delay(150);
         assert.equal(state.releases, 1);
         assert.equal(base512.getStats().loaded, false);
 
-        const resAfterIdle = await engineA.retrieveContext(ctxA, { queries: ['深夜咖啡馆'] });
-        assert.ok(
-          resAfterIdle.memories.some((m) => m.content.includes('深夜咖啡馆') && (m.source === 'vector' || m.source === 'hybrid')),
-        );
+        const resAfterIdle = await engineA.searchMemory(ctxA, { keywords: ['深夜咖啡馆'] });
+        assert.ok(resAfterIdle.items.some((m) => m.content.includes('深夜咖啡馆')));
         assert.equal(state.creates, 2);
 
         // Live M6-A 512d -> 1024d hot swap on the exact same offline ONNX session!
         await engineA.updateConfig(ownerCtxA, { embedding: upgraded1024 });
         let swapped = false;
         for (let i = 0; i < 120; i++) {
-          const resDuring = await engineA.retrieveContext(ctxA, { queries: ['深夜咖啡馆'] });
+          const resDuring = await engineA.searchMemory(ctxA, { keywords: ['深夜咖啡馆'] });
           assert.ok(
-            resDuring.memories.some((m) => m.content.includes('深夜咖啡馆') && (m.source === 'vector' || m.source === 'hybrid')),
+            resDuring.items.some((m) => m.content.includes('深夜咖啡馆')),
             'must keep vector search uninterrupted during swap',
           );
           await delay(15);
@@ -634,5 +647,5 @@ test('Core package stays free of ONNX dependencies and heavy optional payloads',
   assert.equal(corePkg.optionalDependencies, undefined);
   assert.equal(corePkg.dependencies['onnxruntime-node'], undefined);
   assert.equal(corePkg.dependencies['@isla-memory/embedding-onnx'], undefined);
-  assert.deepEqual(corePkg.files, ['dist']);
+  assert.deepEqual(corePkg.files, ['dist', 'README.md', 'LICENSE']);
 });

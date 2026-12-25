@@ -72,27 +72,34 @@ export async function rerankCandidates(
     return undefined;
   }
   const timeoutMs = reranker.requestTimeoutMs ?? defaultRerankerTimeoutMs;
+  // Use a ref'd timer instead of AbortSignal.timeout() so Node 22 does not exit
+  // the event loop before the timeout settles when no other handle is active.
+  const timeoutController = new AbortController();
+  const timeoutTimer = setTimeout(
+    () => timeoutController.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+    timeoutMs,
+  );
   const signal = AbortSignal.any([
     signals.engineClosing,
     signals.rerankerEpoch,
-    AbortSignal.timeout(timeoutMs),
+    timeoutController.signal,
     ...(signals.caller ? [signals.caller] : []),
   ]);
-  signal.throwIfAborted();
-
-  const pending = Promise.resolve().then(() =>
-    reranker.rerank({
-      queries: [...input.queries],
-      candidates: input.candidates.map(candidate => ({ ...candidate })),
-      topK: input.topK,
-      signal,
-    }),
-  );
-  // Prevent unhandled rejections if caller abort, engine shutdown or timeout settles first.
-  pending.catch(() => {});
 
   let result: readonly unknown[];
   try {
+    signal.throwIfAborted();
+    const pending = Promise.resolve().then(() =>
+      reranker.rerank({
+        queries: [...input.queries],
+        candidates: input.candidates.map(candidate => ({ ...candidate })),
+        topK: input.topK,
+        signal,
+      }),
+    );
+    // Prevent unhandled rejections if caller abort, engine shutdown or timeout settles first.
+    pending.catch(() => {});
+
     result = await new Promise<readonly unknown[]>((resolve, reject) => {
       const onAbort = () =>
         reject(signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
@@ -117,6 +124,8 @@ export async function rerankCandidates(
       throw signals.caller.reason ?? error;
     }
     return undefined;
+  } finally {
+    clearTimeout(timeoutTimer);
   }
 
   if (signals.caller?.aborted) {
