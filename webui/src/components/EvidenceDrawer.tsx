@@ -162,6 +162,7 @@ export function EvidenceDrawer({
     const clampedSalience = Math.min(5, Math.max(1, Math.round(epDraft.salienceScore || 1)));
     setSavingEdit(true);
     setEditError(null);
+    const shouldReextract = clampedSalience >= 3 && epDraft.reextract;
     try {
       await apiFetch(botApiPath(bot, `/episodes/${encodeURIComponent(data.episode.id)}`), {
         method: 'PATCH',
@@ -170,12 +171,12 @@ export function EvidenceDrawer({
           summary: epDraft.summary.trim(),
           outcome: epDraft.outcome,
           salienceScore: clampedSalience,
-          reextractSemantic: epDraft.reextract,
+          reextractSemantic: shouldReextract,
         }),
       });
       setEditing(false);
       toast.success(
-        epDraft.reextract
+        shouldReextract
           ? '情景记忆已订正并同步索引，已重新入队下游语义提炼（仍尊重已锁定语义）。'
           : '情景记忆已订正并同步重建 FTS5 与向量索引。',
       );
@@ -521,10 +522,13 @@ export function EvidenceDrawer({
                     <label className="flex items-center gap-2 rounded-lg bg-[var(--bg-surface)] p-2 text-[var(--text-secondary)]">
                       <input
                         type="checkbox"
-                        checked={epDraft.reextract}
+                        disabled={epDraft.salienceScore < 3}
+                        checked={epDraft.salienceScore >= 3 && epDraft.reextract}
                         onChange={(e) => setEpDraft((p) => ({ ...p, reextract: e.target.checked }))}
                       />
-                      保存后同时标记为「待重提炼下游语义」（不自动覆写已锁定语义）
+                      {epDraft.salienceScore >= 3
+                        ? '保存后同时标记为「待重提炼下游语义」（不自动覆写已锁定语义）'
+                        : '仅显著性 ≥ 3 的情景会入队下游语义提炼（低显著性将在周期全局反思中处理）'}
                     </label>
                     {editError && (
                       <div className="rounded-lg bg-[var(--accent-danger-soft)] px-3 py-2 text-[var(--accent-danger)]">

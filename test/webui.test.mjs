@@ -493,6 +493,16 @@ test('WebUI host-shared BotRegistry, episodes edit, diagnostic recall without re
 
     const pipeline = await api(base, '/admin/api/bots/onebot_10086/pipeline', { headers: authHeaders });
     assert.equal(pipeline.status, 200, JSON.stringify(pipeline.json));
+
+    const annTrigger = await api(base, '/admin/api/bots/onebot_10086/pipeline/trigger', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ target: 'ann' }),
+    });
+    assert.equal(annTrigger.status, 200, JSON.stringify(annTrigger.json));
+    assert.equal(annTrigger.json.ran, false);
+    assert.equal(typeof annTrigger.json.reason, 'string');
+    assert.ok(annTrigger.json.reason.length > 0);
   } finally {
     await separateServer.close();
     await server.close();

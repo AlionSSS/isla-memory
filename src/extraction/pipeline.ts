@@ -149,6 +149,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 
   function createStageRunner<TItem, TResult>(spec: StageRunnerSpec<TItem, TResult>): StageRunner<TResult> {
     const retries = createRetryBackoff();
+    let activeRuns = 0;
 
     async function runOnce(
       controllerSignal: AbortSignal,
@@ -164,6 +165,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
       const bypassBudget = options?.bypassBudget === true;
       if (!bypassBudget && !quota.canTake(now, dailyCap)) return undefined;
 
+      activeRuns += 1;
       let work: StageWork<TItem> | undefined;
       try {
         spec.beforeSelect?.(now);
@@ -185,11 +187,16 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
         });
         if (outcome.resetRetry) retries.reset(work.key);
         return outcome.result;
-      } catch {
-        if (work && !controllerSignal.aborted && getConfig() === config) {
-          retries.fail(work.key, Date.now());
+      } catch (error) {
+        if (!controllerSignal.aborted) {
+          process.emitWarning(`${spec.label} failed: ${String(error)}`);
+          if (work && getConfig() === config) {
+            retries.fail(work.key, Date.now());
+          }
         }
         return undefined;
+      } finally {
+        activeRuns -= 1;
       }
     }
 
@@ -217,7 +224,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
       runOnce,
       status() {
         return {
-          running: job.running,
+          running: job.running || activeRuns > 0,
           stopped: job.stopped,
           retries: retries.list().map(([key, entry]) => ({ key, ...entry })),
         };

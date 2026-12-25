@@ -82,10 +82,13 @@ export function MemoryModals({
           <label className="flex items-center gap-2 rounded-lg bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--text-secondary)]">
             <input
               type="checkbox"
-              checked={epForm.reextract}
+              disabled={epForm.salienceScore < 3}
+              checked={epForm.salienceScore >= 3 && epForm.reextract}
               onChange={(e) => dispatch({ type: 'updateEpForm', patch: { reextract: e.target.checked } })}
             />
-            保存后同时将该情景标记为「待重提炼下游语义」（不自动覆写已加锁的语义记忆）
+            {epForm.salienceScore >= 3
+              ? '保存后同时将该情景标记为「待重提炼下游语义」（不自动覆写已加锁的语义记忆）'
+              : '仅显著性 ≥ 3 的情景会入队下游语义提炼（低显著性情景将在周期全局反思中处理）'}
           </label>
           {error && (
             <div className="rounded-lg bg-[var(--accent-danger-soft)] px-3 py-2 text-xs text-[var(--accent-danger)]">

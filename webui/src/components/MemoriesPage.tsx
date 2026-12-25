@@ -165,6 +165,7 @@ export function MemoriesPage({
 
   async function saveEpisodeEdit() {
     if (!modalState.editingEp || modalState.saving) return;
+    const shouldReextract = modalState.epForm.salienceScore >= 3 && modalState.epForm.reextract;
     dispatchModal({ type: 'startRequest' });
     try {
       await apiFetch(botApiPath(bot, `/episodes/${encodeURIComponent(modalState.editingEp.id)}`), {
@@ -174,12 +175,12 @@ export function MemoriesPage({
           summary: modalState.epForm.summary,
           outcome: modalState.epForm.outcome,
           salienceScore: modalState.epForm.salienceScore,
-          reextractSemantic: modalState.epForm.reextract,
+          reextractSemantic: shouldReextract,
         }),
       });
       dispatchModal({ type: 'closeModal' });
       toast.success(
-        modalState.epForm.reextract
+        shouldReextract
           ? '情景记忆已订正并同步索引，已重新入队下游语义提炼（仍尊重已锁定语义）。'
           : '情景记忆已订正并同步重建 FTS5 与向量索引。',
       );

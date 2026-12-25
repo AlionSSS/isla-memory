@@ -77,15 +77,31 @@ export function PipelinePage({ bot }: { bot: { botId: string } }) {
     const usedBypass = bypassBudget;
     setTriggering(target);
     try {
-      const res = await apiFetch<{ ran: boolean; result: unknown }>(botApiPath(bot, '/pipeline/trigger'), {
-        method: 'POST',
-        body: JSON.stringify({ target, bypassBudget: usedBypass, forceDue: target === 'reflection' }),
-      });
+      const res = await apiFetch<{ ran: boolean; reason?: string; result: { maintainStatus?: string } | null }>(
+        botApiPath(bot, '/pipeline/trigger'),
+        {
+          method: 'POST',
+          body: JSON.stringify({ target, bypassBudget: usedBypass, forceDue: target === 'reflection' }),
+        },
+      );
       if (usedBypass) {
         setBypassBudget(false);
       }
       if (res.ran) {
-        toast.success(`已执行一轮 ${target} 任务。`);
+        if (target === 'ann' && res.result?.maintainStatus === 'current') {
+          toast.info('向量底座已是最新，无需重建。');
+        } else {
+          toast.success(`已执行一轮 ${target} 任务。`);
+        }
+      } else if (target === 'ann' && res.reason) {
+        const reasonMap: Record<string, string> = {
+          'below-threshold': '向量数量未达构建阈值（当前仍走精确扫描模式）',
+          disabled: 'ANN 索引未启用',
+          busy: '向量维护任务正在执行中',
+          'no-generation': '尚无可用向量世代',
+          cancelled: '维护任务已取消',
+        };
+        toast.info(`本次未执行 ann：${reasonMap[res.reason] ?? res.reason}。`);
       } else {
         toast.info(`本次未执行 ${target}（可能无待处理队列、模型未启用或已达今日调用预算上限）。`);
       }

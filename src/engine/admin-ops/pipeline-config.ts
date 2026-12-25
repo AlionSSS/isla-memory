@@ -76,8 +76,14 @@ export async function triggerPipelineWorker(
     return { target, ran: result !== undefined, result: result ?? null };
   }
   const maintained = await internals.vectorEngine.maintain();
-  if (maintained !== undefined) {
-    return { target, ran: true, result: internals.vectorEngine.status().ann };
+  if (!maintained) {
+    return { target, ran: false, reason: 'disabled', result: null };
   }
-  return { target, ran: false, result: null };
+  const ran = maintained.status === 'published' || maintained.status === 'current';
+  return {
+    target,
+    ran,
+    ...(ran ? {} : { reason: maintained.status }),
+    result: { ...internals.vectorEngine.status().ann, maintainStatus: maintained.status },
+  };
 }

@@ -142,6 +142,49 @@ test('P2-11 & P2-20: new chat waits full reflection interval and does not skip u
   assert.equal(cursor, ep1Rowid);
 }));
 
+test('reflection never deadlocks on low-salience semantic_processed=0, editEpisode/reextractEpisode guard salience>=3, and manual run reports running=true', withTempDb(async (t, db) => {
+  const t0 = Date.parse('2026-12-01T10:00:00+08:00');
+  const store = createMemoryStore(db);
+
+  seedEpisode(db, {
+    id: 'ep_low_stuck', scopeType: 'group', chatId: 'g_low', startTs: t0, salienceScore: 2, semanticProcessed: 0,
+  });
+  seedEpisode(db, {
+    id: 'ep_after_low', scopeType: 'group', chatId: 'g_low', startTs: t0 + 60_000, salienceScore: 1, semanticProcessed: 1,
+  });
+  seedEpisode(db, {
+    id: 'ep_high_pending', scopeType: 'group', chatId: 'g_low', startTs: t0 + 120_000, salienceScore: 3, semanticProcessed: 0,
+  });
+
+  // Low-salience episodes cannot be re-queued as semantic_processed=0.
+  assert.equal(store.reextractEpisode('ep_low_stuck'), false);
+  const editedLow = store.editEpisode('ep_low_stuck', { salienceScore: 2, reextractSemantic: true });
+  assert.equal(editedLow?.semanticProcessed, true);
+  // Lowering a pending high-salience episode below 3 automatically marks it processed.
+  const lowered = store.editEpisode('ep_high_pending', { salienceScore: 2 });
+  assert.equal(lowered?.semanticProcessed, true);
+
+  // Put ep_low_stuck back to 0 to simulate pre-existing dirty data: reflection must still pass through it.
+  db.prepare('UPDATE episodes SET semantic_processed = 0 WHERE id = ?').run('ep_low_stuck');
+
+  let observedRunning = false;
+  const llm = await startMockLlm(t, () => {
+    observedRunning = pipeline.status().reflection.running;
+    return { newSemantics: [], tentativeDecisions: [], merges: [], expireTransientIds: [] };
+  });
+  const config = mergeConfig({}, {
+    reflectionLlm: { mode: 'openai_compatible', baseUrl: llm.baseUrl, model: 'mock-refl' },
+    reflection: { enabled: true, intervalDays: 7, maxEpisodesPerChunk: 20 },
+  });
+  const pipeline = createExtractionPipeline({ db, getConfig: () => config });
+
+  const run = await pipeline.runStage('reflection', new AbortController().signal, t0 + 7 * DAY_MS, { forceDue: true });
+  assert.equal(run?.reflected, true);
+  assert.equal(run?.episodeCount, 3);
+  assert.equal(observedRunning, true);
+  assert.equal(pipeline.status().reflection.running, false);
+}));
+
 test('P2-12: reflection promotes in-window tentative before final expiry sweep', withTempDb(async (t, db) => {
   const createdAt = Date.parse('2026-11-01T10:00:00+08:00');
   const epTs = createdAt + 28 * DAY_MS; // before 30-day tentative expiry

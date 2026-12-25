@@ -401,7 +401,7 @@ export function createMemoryStore(db: Database.Database, hooks: MemoryStoreHooks
     WHERE id = @id AND deleted = 0
   `);
   const markEpisodeReextractStmt = db.prepare<[string]>(`
-    UPDATE episodes SET semantic_processed = 0 WHERE id = ? AND deleted = 0
+    UPDATE episodes SET semantic_processed = 0 WHERE id = ? AND deleted = 0 AND salience_score >= 3
   `);
 
   // --- Semantics ---
@@ -751,7 +751,11 @@ export function createMemoryStore(db: Database.Database, hooks: MemoryStoreHooks
       throw new RangeError('salienceScore must be an integer between 1 and 5');
     }
 
-    const nextProcessed = patch.reextractSemantic === true ? 0 : existing.semanticProcessed;
+    const nextProcessed = nextSalience < 3
+      ? 1
+      : patch.reextractSemantic === true
+        ? 0
+        : existing.semanticProcessed;
     const segmented = segmentForIndex(`${nextTopic} ${nextSummary}`);
 
     db.transaction(() => {

@@ -412,12 +412,13 @@ export function createReflectionBatchSelector(db: Database.Database) {
     WHERE e.deleted = 0
       AND coalesce(g.collect_enabled, 1) = 1
       AND e.rowid > coalesce(rc.last_reflected_episode_rowid, 0)
-      AND e.semantic_processed = 1
+      AND (e.semantic_processed = 1 OR e.salience_score < 3)
       AND e.rowid < coalesce((
         SELECT min(u.rowid) FROM episodes u
         WHERE u.deleted = 0 AND u.scope_type = e.scope_type AND u.chat_id = e.chat_id
           AND u.rowid > coalesce(rc.last_reflected_episode_rowid, 0)
           AND u.semantic_processed = 0
+          AND u.salience_score >= 3
       ), 9223372036854775807)
     GROUP BY e.scope_type, e.chat_id
     ORDER BY coalesce(rc.last_reflected_at, 0) ASC, e.scope_type, e.chat_id
@@ -436,11 +437,11 @@ export function createReflectionBatchSelector(db: Database.Database) {
     FROM episodes
     WHERE deleted = 0 AND scope_type = @scopeType AND chat_id = @chatId
       AND rowid > @afterRowid
-      AND semantic_processed = 1
+      AND (semantic_processed = 1 OR salience_score < 3)
       AND rowid < coalesce((
         SELECT min(u.rowid) FROM episodes u
         WHERE u.deleted = 0 AND u.scope_type = @scopeType AND u.chat_id = @chatId
-          AND u.rowid > @afterRowid AND u.semantic_processed = 0
+          AND u.rowid > @afterRowid AND u.semantic_processed = 0 AND u.salience_score >= 3
       ), 9223372036854775807)
     ORDER BY rowid ASC
     LIMIT @limit
