@@ -64,6 +64,21 @@ test('postJson lets respond replace the first response and re-send', async t => 
   assert.deepEqual(bodies, [{ prompt: 'hello' }, { retry: true }]);
 });
 
+test('postJson rejects redirects and propagates AbortSignal timeout reason', async t => {
+  const redirectServer = await serve((_request, response) => response.writeHead(302, { Location: '/other' }).end());
+  t.after(redirectServer.close);
+  await assert.rejects(postJson(options(redirectServer)), { name: 'TypeError', message: /Redirect/ });
+
+  const slowServer = await serve((_request, _response) => {
+    // intentionally leave response open
+  });
+  t.after(slowServer.close);
+  await assert.rejects(
+    postJson(options(slowServer, { signal: AbortSignal.timeout(50) })),
+    { name: 'TimeoutError' },
+  );
+});
+
 test('parseCompletionObject keeps caller-specific messages', () => {
   assert.throws(() => parseCompletionObject(1, 'demo'), { name: 'TypeError', message: 'Invalid demo completion' });
   assert.throws(() => parseCompletionObject('x'.repeat(128_001), 'demo'), { name: 'TypeError', message: 'Invalid demo completion' });

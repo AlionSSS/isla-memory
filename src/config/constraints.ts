@@ -49,7 +49,7 @@ export const EXTRACTION_DEFAULTS = {
   minGroupExtractCooldownMs: 180_000,
   privateMaxBatchMessages: 40,
   groupMaxBatchMessages: 80,
-  requestTimeoutMs: 180_000,
+  requestTimeoutMs: 300_000,
   dailyMaxLlmCalls: 0,
 } as const;
 
@@ -61,7 +61,7 @@ export const EXTRACTION_IMAGE_DEFAULTS = {
 export const REFLECTION_DEFAULTS = {
   enabled: true,
   intervalDays: 7,
-  maxEpisodesPerChunk: 120,
+  maxEpisodesPerChunk: 100,
   pollIntervalMs: 60_000,
 } as const;
 

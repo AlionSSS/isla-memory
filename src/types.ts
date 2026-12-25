@@ -69,7 +69,7 @@ export interface ReflectionConfig {
   readonly enabled?: boolean;
   /** Interval in days between global reflection passes per active chat (default 7, range 1..90). */
   readonly intervalDays?: number;
-  /** Maximum episodes processed per reflection chunk for busy chats (default 120, range 10..500). */
+  /** Maximum episodes processed per reflection chunk for busy chats (default 100, range 10..500). */
   readonly maxEpisodesPerChunk?: number;
   /** Background poll interval in ms to check due chats (default 60_000, range 1_000..86_400_000). */
   readonly pollIntervalMs?: number;
@@ -352,7 +352,7 @@ export interface ExtractionTriggers {
   readonly privateMaxBatchMessages?: number;
   /** Maximum new messages per group batch (default 80). */
   readonly groupMaxBatchMessages?: number;
-  /** Per-request timeout in ms for one extraction LLM call (default 180_000, range 1..2_147_483_647). */
+  /** Per-request timeout in ms for one extraction LLM call (default 300_000, range 1..2_147_483_647). */
   readonly requestTimeoutMs?: number;
   /** Maximum background extraction LLM calls per calendar day; `0` disables the cap (default 0). */
   readonly dailyMaxLlmCalls?: number;
