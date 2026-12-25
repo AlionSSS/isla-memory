@@ -86,6 +86,7 @@ export function App() {
     overviewLoading,
     overviewError,
     botContextLoaded,
+    reloadOverview,
     reloadBotContext,
     memoryRevision,
     handleMemoryMutated,
@@ -217,6 +218,7 @@ export function App() {
                   overviewError={overviewError}
                   onSelectBot={selectBot}
                   onRefreshBots={refreshBots}
+                  onRefreshOverview={reloadOverview}
                   onRetryOverview={() => void reloadBotContext()}
                   onNavigate={urlNav.navigateSection}
                   onOpenSettingsScope={urlNav.openSettingsScope}

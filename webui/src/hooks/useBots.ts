@@ -128,39 +128,32 @@ export function useBots({
     }
   }, [authenticated, refreshBots]);
 
-  const prevNavRef = useRef(nav);
-  useEffect(() => {
-    const prevNav = prevNavRef.current;
-    prevNavRef.current = nav;
-    if (authenticated && nav === 'overview' && prevNav !== 'overview') {
-      void refreshBots({ silent: true });
-    }
-  }, [authenticated, nav, refreshBots]);
-
-  useEffect(() => {
-    if (!authenticated || nav !== 'overview') return;
-    const timer = window.setInterval(() => {
-      void refreshBots({ silent: true });
-    }, 5_000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, nav, refreshBots]);
-
   const botContextKey = authenticated && selectedBot ? selectedBot.botId : null;
+  const overviewQuery = useApiQuery<BotOverviewResponse>(
+    botContextKey,
+    async (signal) => {
+      const bot = selectedBot!;
+      return apiFetch<BotOverviewResponse>(botApiPath(bot, '/overview'), { signal });
+    },
+    {
+      keepPreviousData: false,
+      onError: (err) => {
+        onErrorRef.current?.(`读取机器人指标失败: ${getErrorMessage(err)}`);
+      },
+    },
+  );
   const botContextQuery = useApiQuery<{
-    overview: BotOverviewResponse;
     chats: ChatSummary[];
     subjects: SubjectSummary[];
   }>(
     botContextKey,
     async (signal) => {
       const bot = selectedBot!;
-      const [overview, chatsRes, subjectsRes] = await Promise.all([
-        apiFetch<BotOverviewResponse>(botApiPath(bot, '/overview'), { signal }),
+      const [chatsRes, subjectsRes] = await Promise.all([
         apiFetch<{ items: ChatSummary[] }>(botApiPath(bot, '/chats'), { signal }),
         apiFetch<{ items: SubjectSummary[] }>(botApiPath(bot, '/subjects'), { signal }),
       ]);
       return {
-        overview,
         chats: chatsRes.items,
         subjects: subjectsRes.items,
       };
@@ -173,11 +166,39 @@ export function useBots({
     },
   );
 
-  const reloadBotContextRef = useRef(botContextQuery.reloadIfIdle);
-  reloadBotContextRef.current = botContextQuery.reloadIfIdle;
+  const reloadOverviewIfIdleRef = useRef(overviewQuery.reloadIfIdle);
+  reloadOverviewIfIdleRef.current = overviewQuery.reloadIfIdle;
+  const reloadBotContextIfIdleRef = useRef(botContextQuery.reloadIfIdle);
+  reloadBotContextIfIdleRef.current = botContextQuery.reloadIfIdle;
+
+  const prevNavRef = useRef(nav);
+  useEffect(() => {
+    const prevNav = prevNavRef.current;
+    prevNavRef.current = nav;
+    if (authenticated && nav === 'overview' && prevNav !== 'overview') {
+      void refreshBots({ silent: true });
+      void reloadOverviewIfIdleRef.current({ silent: true });
+    }
+  }, [authenticated, nav, refreshBots]);
+
+  useEffect(() => {
+    if (!authenticated || nav !== 'overview') return;
+    const timer = window.setInterval(() => {
+      void refreshBots({ silent: true });
+      void reloadOverviewIfIdleRef.current({ silent: true });
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, nav, refreshBots]);
+
+  const reloadOverview = overviewQuery.reload;
+  const reloadBotContext = useCallback(async () => {
+    await Promise.all([overviewQuery.reload(), botContextQuery.reload()]);
+  }, [overviewQuery.reload, botContextQuery.reload]);
+
   const handleMemoryMutated = useCallback(() => {
     setMemoryRevision((v) => v + 1);
-    void reloadBotContextRef.current();
+    void reloadOverviewIfIdleRef.current({ silent: true });
+    void reloadBotContextIfIdleRef.current();
   }, []);
 
   return {
@@ -191,13 +212,14 @@ export function useBots({
     selectedBot,
     syncSelectedBot,
     refreshBots,
-    overview: botContextQuery.data?.overview ?? null,
+    overview: overviewQuery.data ?? null,
     chats: botContextQuery.data?.chats ?? [],
     subjects: botContextQuery.data?.subjects ?? [],
-    overviewLoading: botContextQuery.loading,
-    overviewError: botContextQuery.error,
+    overviewLoading: overviewQuery.loading,
+    overviewError: overviewQuery.error,
     botContextLoaded: Boolean(botContextQuery.data),
-    reloadBotContext: botContextQuery.reload,
+    reloadOverview,
+    reloadBotContext,
     memoryRevision,
     handleMemoryMutated,
   };

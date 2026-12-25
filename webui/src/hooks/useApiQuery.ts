@@ -16,13 +16,18 @@ export interface UseApiQueryOptions<T> {
   onError?: (err: unknown) => void;
 }
 
+export interface UseApiQueryReloadOptions {
+  /** 静默刷新：不切换 loading、不清空已有 error、失败时不触发 onError / setError */
+  silent?: boolean;
+}
+
 export interface UseApiQueryResult<T> {
   data: T | undefined;
   error: string | null;
   loading: boolean;
   isInitialLoading: boolean;
-  reload: () => Promise<T | undefined>;
-  reloadIfIdle: () => Promise<T | undefined>;
+  reload: (options?: UseApiQueryReloadOptions) => Promise<T | undefined>;
+  reloadIfIdle: (options?: UseApiQueryReloadOptions) => Promise<T | undefined>;
   setData: Dispatch<SetStateAction<T | undefined>>;
 }
 
@@ -52,15 +57,18 @@ export function useApiQuery<T>(
   const inFlightRef = useRef(false);
   const lastKeyRef = useRef<string | null>(active ? key : null);
 
-  const execute = useCallback(async (targetKey: string): Promise<T | undefined> => {
+  const execute = useCallback(async (targetKey: string, options?: UseApiQueryReloadOptions): Promise<T | undefined> => {
+    const silent = options?.silent === true;
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
 
     const seq = ++seqRef.current;
     inFlightRef.current = true;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const res = await fetcherRef.current(controller.signal);
@@ -68,18 +76,25 @@ export function useApiQuery<T>(
         return undefined;
       }
       setData(res);
+      if (silent) {
+        setError(null);
+      }
       return res;
     } catch (err) {
       if (seq !== seqRef.current || controller.signal.aborted || isAbortError(err)) {
         return undefined;
       }
-      setError(getErrorMessage(err));
-      onErrorRef.current?.(err);
+      if (!silent) {
+        setError(getErrorMessage(err));
+        onErrorRef.current?.(err);
+      }
       return undefined;
     } finally {
       if (seq === seqRef.current) {
         inFlightRef.current = false;
-        setLoading(false);
+        if (!silent) {
+          setLoading(false);
+        }
         if (controllerRef.current === controller) {
           controllerRef.current = null;
         }
@@ -117,14 +132,14 @@ export function useApiQuery<T>(
     };
   }, [active, key, keepPreviousData, initialData, execute]);
 
-  const reload = useCallback(async (): Promise<T | undefined> => {
+  const reload = useCallback(async (options?: UseApiQueryReloadOptions): Promise<T | undefined> => {
     if (!active || key === null) return undefined;
-    return execute(key);
+    return execute(key, options);
   }, [active, key, execute]);
 
-  const reloadIfIdle = useCallback(async (): Promise<T | undefined> => {
+  const reloadIfIdle = useCallback(async (options?: UseApiQueryReloadOptions): Promise<T | undefined> => {
     if (!active || key === null || inFlightRef.current) return undefined;
-    return execute(key);
+    return execute(key, options);
   }, [active, key, execute]);
 
   return {

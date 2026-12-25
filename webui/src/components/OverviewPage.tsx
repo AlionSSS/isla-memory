@@ -35,6 +35,7 @@ export function OverviewPage({
   overviewError,
   onSelectBot,
   onRefreshBots,
+  onRefreshOverview,
   onRetryOverview,
   onNavigate,
   onOpenSettingsScope,
@@ -53,6 +54,7 @@ export function OverviewPage({
   overviewError?: string | null;
   onSelectBot: (bot: DiskBotSummary) => void;
   onRefreshBots: () => Promise<void> | void;
+  onRefreshOverview?: () => Promise<unknown> | undefined;
   onRetryOverview?: () => void;
   onNavigate: (nav: NavSection) => void;
   onOpenSettingsScope: (scope: 'global' | 'security') => void;
@@ -187,7 +189,10 @@ export function OverviewPage({
           setManaging(null);
           setCreateOpen(true);
         }}
-        onRefreshBots={() => void onRefreshBots()}
+        onRefreshBots={() => {
+          void onRefreshBots();
+          void onRefreshOverview?.();
+        }}
         onWakeAndSelect={(bot) => void wakeAndSelect(bot)}
         onOpenBotSettings={onOpenBotSettings}
         onManageBot={(bot) => {
