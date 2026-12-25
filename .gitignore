@@ -1,0 +1,15 @@
+node_modules/
+dist/
+/release/
+coverage/
+*.tsbuildinfo
+
+AGENTS.md
+docs/first
+docs/adr/
+docs/plans/
+docs/agents/
+docs/rollout/gray-config.template.json
+docs/rollout/gray-validation-checklist.md
+scripts/gray/
+scripts/gray-report.mjs

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="review-token" content="__REVIEW_TOKEN__">
+<title>GroupAssistBench · 开发集标注</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.55 system-ui, sans-serif; color: #202623; background: #f5f6f4; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  header { background: #fff; border-bottom: 1px solid #d5dbd6; }
+  header > div, main { max-width: 60rem; margin: auto; padding: 1rem clamp(1rem, 4vw, 2rem); }
+  header > div, nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  h1 { font-size: 1.25rem; margin: 0 auto 0 0; }
+  h2, legend { font-weight: 650; font-size: 1rem; margin: .5rem 0; }
+  p { margin: 0; }
+  button { font: inherit; cursor: pointer; min-height: 2.5rem; padding: .3rem .75rem; border: 1px solid #9ca9a0;
+    border-radius: 5px; color: inherit; background: #fff; }
+  button:hover:not(:disabled) { background: #edf0ed; }
+  button:disabled { cursor: default; opacity: .5; }
+  button.primary { background: #185a43; border-color: #185a43; color: #fff; }
+  button.primary:hover:not(:disabled) { background: #134b38; }
+  :focus-visible { outline: 2px solid #165fa2; outline-offset: 2px; }
+  #position { min-width: 5.75rem; text-align: center; font-variant-numeric: tabular-nums; }
+  #remaining { margin-left: auto; }
+  #question { font-size: 1.2rem; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #review { margin-top: .75rem; }
+  ol { margin: .75rem 0 1.25rem; padding: 0; list-style: none; }
+  li { background: #fff; border-left: 3px solid transparent; border-top: 1px solid #dce1dc; padding: .55rem .75rem; }
+  li:last-child { border-bottom: 1px solid #dce1dc; }
+  li.candidate { background: #e7f1eb; border-left-color: #217454; }
+  li label { display: inline-flex; align-items: center; gap: .35rem; }
+  li p { white-space: pre-wrap; overflow-wrap: anywhere; }
+  li small { color: #48534b; overflow-wrap: anywhere; }
+  fieldset { margin: 0 0 1rem; padding: 0; border: 0; }
+  .choices { display: flex; flex-wrap: wrap; gap: .4rem .8rem; }
+  .choices label { display: flex; align-items: center; gap: .3rem; min-height: 2.35rem; }
+  input { accent-color: #185a43; }
+  #state { margin-top: .75rem; min-height: 1.55em; color: #48534b; }
+  #state.error { color: #982f2b; }
+</style>
+</head>
+<body>
+<header><div>
+  <h1>GroupAssistBench · 开发集标注</h1>
+  <button type="button" id="open" hidden>重新载入</button>
+</div></header>
+<main>
+  <section id="workspace" hidden>
+    <nav aria-label="候选导航">
+      <button type="button" id="prev" aria-label="上一条" title="上一条">←</button>
+      <span id="position"></span>
+      <button type="button" id="next" aria-label="下一条" title="下一条">→</button>
+      <button type="button" id="pending">下一待标</button>
+      <span id="remaining"></span>
+    </nav>
+    <form id="review">
+      <h2>问题</h2>
+      <p id="question" tabindex="-1"></p>
+      <h2>候选与上下文</h2>
+      <ol id="context"></ol>
+      <fieldset id="labels">
+        <legend>候选对问题的支持程度</legend>
+        <div class="choices">
+          <label><input type="radio" name="label" value="direct">直接支持</label>
+          <label><input type="radio" name="label" value="contextual">需结合上下文</label>
+          <label><input type="radio" name="label" value="contradiction">矛盾</label>
+          <label><input type="radio" name="label" value="unsupported">不支持</label>
+          <label><input type="radio" name="label" value="unclear">无法判断</label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button type="submit" class="primary" id="save">保存并继续</button>
+        <button type="button" id="clear">撤销本条标注</button>
+      </div>
+    </form>
+  </section>
+  <p id="state" role="status" aria-live="polite"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const radios = [...document.querySelectorAll('input[name="label"]')];
+const token = document.querySelector('meta[name="review-token"]').content;
+let packet, version, index, busy = false, dirty = false;
+
+function status(message, error = false) {
+  $('state').textContent = message;
+  $('state').classList.toggle('error', error);
+}
+
+function pendingFrom(start) {
+  for (let offset = 0; offset < packet.items.length; offset++) {
+    const i = (offset + start) % packet.items.length;
+    if (packet.items[i].label === null) return i;
+  }
+  return -1;
+}
+
+function markDirty() {
+  dirty = true;
+  status('当前标注未保存。');
+}
+
+function syncEvidence() {
+  const label = radios.find(radio => radio.checked)?.value;
+  for (const input of $('context').querySelectorAll('input')) {
+    const candidate = input.dataset.candidate === 'yes';
+    const hasEvidence = ['direct', 'contextual', 'contradiction'].includes(label);
+    if (candidate || !hasEvidence || label === 'direct') input.checked = candidate && hasEvidence;
+    input.disabled = busy || candidate || (label !== 'contextual' && label !== 'contradiction');
+  }
+  $('save').disabled = busy || !label;
+}
+
+function syncControls() {
+  $('open').disabled = busy;
+  $('prev').disabled = busy || index === 0;
+  $('next').disabled = busy || index === packet.items.length - 1;
+  $('pending').disabled = busy || pendingFrom(index + 1) < 0;
+  $('clear').disabled = busy || packet.items[index].label === null;
+  $('labels').disabled = busy;
+  syncEvidence();
+}
+
+function show(next) {
+  index = next;
+  dirty = false;
+  const { task, label, evidenceTurns } = packet.items[index];
+  $('workspace').hidden = false;
+  $('position').textContent = `${index + 1} / ${packet.items.length}`;
+  const labeled = packet.items.filter(row => row.label !== null).length;
+  $('remaining').textContent = `已标 ${labeled} / ${packet.items.length}`;
+  $('question').textContent = task.question;
+  for (const radio of radios) radio.checked = radio.value === label;
+  $('context').replaceChildren(...task.context.map(({ turn, speaker, content }) => {
+    const candidate = turn === task.candidateTurn;
+    const li = document.createElement('li');
+    li.classList.toggle('candidate', candidate);
+    const name = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = String(turn);
+    input.dataset.candidate = candidate ? 'yes' : 'no';
+    input.checked = evidenceTurns.includes(turn);
+    input.addEventListener('change', markDirty);
+    const meta = document.createElement('small');
+    meta.textContent = `${candidate ? '候选 · ' : ''}#${turn} · ${speaker}`;
+    name.append(input, meta);
+    const message = document.createElement('p');
+    message.textContent = content;
+    li.append(name, message);
+    return li;
+  }));
+  syncControls();
+  $('question').focus();
+}
+
+function allowDiscard() {
+  return !dirty || confirm('放弃当前未保存的标注？');
+}
+
+function move(next) {
+  if (!busy && next >= 0 && next !== index && allowDiscard()) {
+    show(next);
+    status('');
+  }
+}
+
+async function load() {
+  if (!allowDiscard()) return;
+  $('open').disabled = busy = true;
+  if (packet) syncControls();
+  try {
+    const response = await fetch('/packet', { headers: { 'X-Review-Token': token } });
+    if (!response.ok) throw new Error();
+    ({ packet, version } = await response.json());
+    show(Math.max(pendingFrom(0), 0));
+    status('');
+  } catch {
+    status('无法读取开发包。请核对本地文件和标注服务。', true);
+  } finally {
+    busy = false;
+    $('open').hidden = $('open').disabled = false;
+    if (packet) syncControls();
+  }
+}
+
+async function persist(label, evidenceTurns) {
+  const current = packet.items[index];
+  busy = true;
+  syncControls();
+  try {
+    const response = await fetch('/decision', { method: 'POST',
+      headers: { 'X-Review-Token': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version, id: current.task.id, label, evidenceTurns }) });
+    if (response.status === 409) {
+      status('开发包已被其他程序修改，请重新载入后再标注。', true);
+      return false;
+    }
+    if (!response.ok) throw new Error();
+    ({ version } = await response.json());
+    Object.assign(current, { label, evidenceTurns });
+    dirty = false;
+    return true;
+  } catch {
+    status('写入失败，标注未保存。', true);
+    return false;
+  } finally {
+    busy = false;
+    syncControls();
+  }
+}
+
+$('open').addEventListener('click', load);
+$('prev').addEventListener('click', () => move(index - 1));
+$('next').addEventListener('click', () => move(index + 1));
+$('pending').addEventListener('click', () => move(pendingFrom(index + 1)));
+$('labels').addEventListener('change', () => { syncEvidence(); markDirty(); });
+$('review').addEventListener('submit', async event => {
+  event.preventDefault();
+  const label = radios.find(radio => radio.checked)?.value;
+  if (busy || !label) return;
+  const evidence = [...$('context').querySelectorAll('input:checked')].map(input => Number(input.value));
+  if (label === 'contextual' && evidence.length < 2) {
+    status('请选择至少一条必要的上下文。', true);
+    return;
+  }
+  if (await persist(label, evidence)) {
+    const next = pendingFrom(index + 1);
+    show(next < 0 ? index : next);
+    status(next < 0 ? '全部标注已保存。' : '上一条已保存。');
+  }
+});
+$('clear').addEventListener('click', async () => {
+  if (!busy && await persist(null, [])) {
+    show(index);
+    status('本条已恢复为待标。');
+  }
+});
+window.addEventListener('beforeunload', event => {
+  if (dirty || busy) event.preventDefault();
+});
+load();
+</script>
+</body>
+</html>

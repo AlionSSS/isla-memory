@@ -1,0 +1,75 @@
+{
+  "name": "isla-memory",
+  "version": "0.3.0",
+  "description": "Standalone multi-robot memory and social cognition engine",
+  "author": "AlionSSS",
+  "license": "MPL-2.0",
+  "homepage": "https://github.com/AlionSSS/isla-memory#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlionSSS/isla-memory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AlionSSS/isla-memory/issues"
+  },
+  "keywords": [
+    "isla-memory",
+    "onebot",
+    "onebot-v11",
+    "memory",
+    "agent"
+  ],
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "isla-memory": "./dist/webui-cli.js",
+    "isla-memory-snapshot": "./dist/snapshot-cli.js",
+    "isla-memory-web": "./dist/webui-cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && npm run build:webui",
+    "build:webui": "npm --prefix webui run build",
+    "lint": "biome lint",
+    "format:check": "biome format",
+    "check:biome": "biome check",
+    "test": "npm run build && npm --prefix webui test && node --test test/*.test.mjs",
+    "test:eval": "npm run build --silent && node --test test/eval/*.test.mjs",
+    "test:embedding-onnx": "npm --prefix packages/embedding-onnx test",
+    "drill:rollback": "npm run build && node test/schema-rollback.mjs",
+    "eval:overload": "npm run build --silent && node eval/extraction-overload.mjs",
+    "eval:ann:arxiv": "node eval/ann/arxiv.mjs",
+    "eval:ann:groupassist:annotations:check": "node eval/ann/groupassist-annotations.mjs",
+    "eval:ann:groupassist:annotations:review": "node eval/ann/groupassist-review.mjs",
+    "eval:ann:groupassist:counterfactual": "node eval/ann/groupassist-counterfactual.mjs",
+    "eval:ann:groupassist:rerank": "node eval/ann/groupassist-rerank.mjs",
+    "eval:social-graph": "npm run build --silent && node eval/social-graph.mjs",
+    "eval:query-window": "npm run build --silent && node eval/query-window.mjs",
+    "eval:query-window:extended": "npm run eval:query-window -- --extended",
+    "models:fetch": "npm run build --silent && node scripts/models/fetch.mjs",
+    "profiles:rebuild": "node scripts/profile-rebuild.mjs",
+    "memory:rebuild": "npm run build --silent && node scripts/rebuild-memory.mjs",
+    "memory:rebuild-segmented": "npm run build --silent && node scripts/rebuild-segmented.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "graphology": "^0.26.0",
+    "usearch": "2.26.5",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@isla-memory/embedding-onnx": "file:packages/embedding-onnx",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.19.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "~5.9.3"
+  }
+}

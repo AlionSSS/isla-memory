@@ -1,0 +1,27 @@
+{
+  "name": "@isla-memory/embedding-onnx",
+  "version": "0.1.0",
+  "description": "Optional pure-offline ONNX embedding provider for isla-memory Core",
+  "type": "module",
+  "engines": { "node": "^22.19.0 || >=24.0.0" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "onnxruntime-node": ">=1.18.0"
+  },
+  "peerDependenciesMeta": {
+    "onnxruntime-node": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "typescript": "~5.9.3"
+  }
+}

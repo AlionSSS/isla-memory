@@ -1,0 +1,47 @@
+{
+  "sqliteSynchronous": "NORMAL",
+  "outboundSource": "host_hook",
+  "extractorLlm": {
+    "mode": "disabled"
+  },
+  "embedding": {
+    "mode": "disabled"
+  },
+  "reranker": {
+    "mode": "disabled"
+  },
+  "reflection": {
+    "enabled": true,
+    "intervalDays": 7,
+    "maxEpisodesPerChunk": 120,
+    "pollIntervalMs": 60000
+  },
+  "triggers": {
+    "pollIntervalMs": 5000,
+    "recallGracePeriodMs": 180000,
+    "extractOverlapMessages": 5,
+    "privateTurnThreshold": 20,
+    "groupMsgThreshold": 50,
+    "privateIdleTimeoutMs": 900000,
+    "groupIdleTimeoutMs": 720000,
+    "minGroupExtractCooldownMs": 180000,
+    "privateMaxBatchMessages": 40,
+    "groupMaxBatchMessages": 80,
+    "requestTimeoutMs": 180000,
+    "dailyMaxLlmCalls": 0
+  },
+  "timeZone": "Asia/Shanghai",
+  "botName": "Isla",
+  "episodeRetention": {
+    "maxDays": 90,
+    "maxRowsPerBot": 50000
+  },
+  "extractionImages": {
+    "enabled": false,
+    "maxPerBatch": 4
+  },
+  "retrieval": {
+    "rrfK": 60,
+    "annIndex": "enabled"
+  }
+}
