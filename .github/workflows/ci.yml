@@ -14,7 +14,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm --prefix webui ci
       - run: npm test
       - run: npm run test:eval
       - run: npm run test:embedding-onnx
