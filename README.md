@@ -6,7 +6,7 @@
 
 **面向多机器人的记忆与社交认知存储检索引擎**
 
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-0.3.1-blue.svg)](package.json)
 [![Node.js](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-339933.svg)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6.svg)](tsconfig.json)
 [![License](https://img.shields.io/badge/license-MPL--2.0-orange.svg)](LICENSE)
