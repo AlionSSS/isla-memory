@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="webui/public/favicon.svg" alt="isla-memory" width="88" height="88" />
+
 # isla-memory
 
 **面向多机器人的记忆与社交认知存储检索引擎**
