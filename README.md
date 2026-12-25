@@ -57,14 +57,18 @@ flowchart LR
 
 > **环境要求**：Node.js `^22.19.0 || >=24.0.0`；请将数据目录放在本地文件系统（勿置于云同步盘或受限系统目录）。
 
-### 便携包启动（Windows 推荐）
+### 便携包启动（推荐）
 
-直接参阅 **[QUICKSTART.md](QUICKSTART.md)**（解压即用，内置 Node.js 运行时与 `{start,stop,status}.cmd`）。
+前往 [GitHub Releases](https://github.com/AlionSSS/isla-memory/releases/latest) 下载对应平台的便携压缩包（解压即用，内置匹配的 Node.js 运行时、ONNX 运行时与默认离线向量模型 `bge-small-zh-v1.5`）：
+
+- **Windows x64**（`isla-memory-v*-win-x64.zip`）：内置 `runtime\node.exe` 与 `{start,stop,status}.cmd`，详见 **[QUICKSTART.md](QUICKSTART.md)**。
+- **Linux x64**（`isla-memory-v*-linux-x64.tar.gz`）：在 Ubuntu 22.04 上构建，内置 `runtime/node` 与 `{start,stop,status}.sh`（详见包内 `README.txt`；无图形界面可通过 SSH 端口转发完成首启初始化）。
 
 ### 从源码启动
 
 ```powershell
-npm install
+npm ci --ignore-scripts
+npm --prefix webui ci
 npm run build
 node dist/webui-cli.js --data-dir ./memory-data --host 127.0.0.1 --port 17422
 ```
