@@ -581,3 +581,54 @@ test('F2 TurnSession close grace period allows /confirm briefly after normal clo
     await env.cleanup();
   }
 });
+
+test('POST /api/v1/turns/open validates optional recallLimit (1..15 integer) and accepts valid values', async () => {
+  const env = await setupServer();
+  try {
+    const nowMs = Date.now();
+    for (const [idx, badLimit] of [[1, 0], [2, 16], [3, 1.5], [4, '10']]) {
+      const res = await reqJson(env.base, '/api/v1/turns/open', {
+        method: 'POST',
+        headers: env.hostHeaders,
+        body: JSON.stringify({
+          bot: { platform: 'qq', accountId: '10086' },
+          chat: { chatId: 'group_limit_1', chatType: 'group' },
+          requester: { userId: '999', role: 'member' },
+          recallMode: 'auto_recall',
+          recallLimit: badLimit,
+          triggerEvent: {
+            messageId: `7900${idx}`,
+            senderId: '999',
+            content: 'test limit',
+            timestamp: nowMs + idx,
+          },
+        }),
+      });
+      assert.equal(res.status, 400, `expected 400 for recallLimit=${JSON.stringify(badLimit)}`);
+      assert.equal(res.json.error.code, 'invalid_parameters');
+    }
+
+    const okRes = await reqJson(env.base, '/api/v1/turns/open', {
+      method: 'POST',
+      headers: env.hostHeaders,
+      body: JSON.stringify({
+        bot: { platform: 'qq', accountId: '10086' },
+        chat: { chatId: 'group_limit_1', chatType: 'group' },
+        requester: { userId: '999', role: 'member' },
+        recallMode: 'auto_recall',
+        recallLimit: 10,
+        triggerEvent: {
+          messageId: '79010',
+          senderId: '999',
+          content: 'test valid limit',
+          timestamp: nowMs + 100,
+        },
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.json.skipped, undefined);
+    assert.ok(okRes.json.turnId);
+  } finally {
+    await env.cleanup();
+  }
+});

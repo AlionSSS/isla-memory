@@ -191,3 +191,69 @@ test('an invalid quote older than the scan takes no fallback', async () => {
   assert.deepEqual(captured.controls.weights, [1.3, 1.2]);
   assert.deepEqual(captured.controls.anchors, [0]);
 });
+
+test('recallLimit defaults to 5, scales candidateLimit and char budget, and validates 1..15', async () => {
+  const trigger = row({
+    messageId: 'm400',
+    userId: '111',
+    content: '帮我查一下最近的记忆',
+    rowid: 400,
+    timestamp: T,
+  });
+  const candidates = Array.from({ length: 12 }, (_, idx) => ({
+    id: `s${idx}`,
+    type: 'semantic',
+    category: 'domain_fact',
+    updated: '2026-12-01',
+    source: 'group:g1',
+    content: `记忆条目 ${idx} ${'x'.repeat(220)}`,
+    score: 0.05 - idx * 0.001,
+  }));
+  const seenSearchLimits = [];
+  const { prepareTurnContext } = createTurnContext({
+    access: {
+      bot: { platform: 'onebot', accountId: '999' },
+      authorize: () => {},
+    },
+    rawEpisodes: {
+      sweep: () => {},
+      byIds: (_ctx, ids) => ids.includes('m400') ? [trigger] : [],
+      recent: () => [],
+    },
+    profileRecall: {
+      readUserProfiles: () => ({ entries: [] }),
+      resolveParticipantProfiles: () => ({ profiles: [], truncated: false }),
+    },
+    searchRanked: async (_ctx, options) => {
+      seenSearchLimits.push(options.limit);
+      return { items: candidates, sources: [] };
+    },
+  });
+
+  const ctx = { messageType: 'group', chatId: 'g1', requesterId: '111' };
+  const turn = { messageId: 'm400', message: [{ type: 'text', data: { text: '帮我查一下最近的记忆' } }] };
+
+  // Default recallLimit = 5 -> candidateLimit = 10, returns 5 items
+  const defRes = await prepareTurnContext(ctx, { mode: 'auto_recall', budgetMs: 2_500, turn });
+  assert.equal(defRes.memoryCandidates.length, 5);
+  assert.equal(seenSearchLimits.at(-1), 10);
+
+  // recallLimit = 10 -> candidateLimit = 20, char budget = 3600 (fits all 10 ~228-char items)
+  const tenRes = await prepareTurnContext(ctx, { mode: 'auto_recall', budgetMs: 2_500, recallLimit: 10, turn });
+  assert.equal(tenRes.memoryCandidates.length, 10);
+  assert.equal(seenSearchLimits.at(-1), 20);
+
+  // Out-of-range recallLimit throws TypeError
+  await assert.rejects(
+    () => prepareTurnContext(ctx, { mode: 'auto_recall', budgetMs: 2_500, recallLimit: 0, turn }),
+    TypeError,
+  );
+  await assert.rejects(
+    () => prepareTurnContext(ctx, { mode: 'auto_recall', budgetMs: 2_500, recallLimit: 16, turn }),
+    TypeError,
+  );
+  await assert.rejects(
+    () => prepareTurnContext(ctx, { mode: 'auto_recall', budgetMs: 2_500, recallLimit: 2.5, turn }),
+    TypeError,
+  );
+});

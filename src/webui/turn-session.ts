@@ -3,7 +3,7 @@ import { formatInstant } from '../common/time-format.js';
 import { isCollectible } from '../config/config.js';
 import type { BotRegistry } from '../engine/registry.js';
 import { MAX_RETRIEVAL_QUERIES } from '../recall/search.js';
-import { recallEvidenceGate } from '../recall/turn-context.js';
+import { DEFAULT_RECALL_LIMIT, MAX_RECALL_LIMIT, recallEvidenceGate } from '../recall/turn-context.js';
 import type {
   AccessContext,
   AccessRole,
@@ -65,6 +65,7 @@ export interface OpenTurnRequest {
   readonly requester: { readonly userId: string; readonly role: AccessRole };
   readonly recallMode: RecallMode;
   readonly budgetMs?: number;
+  readonly recallLimit?: number;
   readonly trigger: TurnTriggerInput;
 }
 
@@ -179,7 +180,11 @@ function boundedLimit(value: unknown, fallback: number, max: number): number {
   return value;
 }
 
-function formatSearchItem(item: SearchMemoryItem) {
+function formatScore(score: number): number {
+  return Number(score.toFixed(4));
+}
+
+function formatSearchItem(item: SearchMemoryItem): SearchMemoryItem {
   if (item.type === 'episodic') {
     return {
       id: item.id,
@@ -189,6 +194,7 @@ function formatSearchItem(item: SearchMemoryItem) {
       source: item.source,
       topic: item.topic,
       content: item.content,
+      score: formatScore(item.score),
     };
   }
   return {
@@ -199,6 +205,7 @@ function formatSearchItem(item: SearchMemoryItem) {
     updated: item.updated,
     source: item.source,
     content: item.content,
+    score: formatScore(item.score),
   };
 }
 
@@ -488,10 +495,12 @@ export function createTurnSession(options: TurnSessionOptions): TurnSession {
 
       try {
         if (input.recallMode !== 'session_only') {
+          const recallLimit = boundedLimit(input.recallLimit, DEFAULT_RECALL_LIMIT, MAX_RECALL_LIMIT);
           const prepared = await engine.prepareTurnContext(accessContext, {
             mode: input.recallMode,
             turn: { messageId: input.trigger.messageId, message: input.trigger.messagePayload },
             ...(input.budgetMs !== undefined ? { budgetMs: input.budgetMs } : {}),
+            recallLimit,
             signal: entry.lifecycle.signal,
           });
           if (entry.invalidated) {
@@ -503,7 +512,7 @@ export function createTurnSession(options: TurnSessionOptions): TurnSession {
           addSourcesOrConflict(entry, prepared.sources);
           context = {
             profiles: prepared.profiles,
-            memoryCandidates: prepared.memoryCandidates,
+            memoryCandidates: prepared.memoryCandidates.map(formatSearchItem),
             ...(prepared.participantProfilesTruncated ? { participantProfilesTruncated: true } : {}),
           };
         }
@@ -569,7 +578,7 @@ export function createTurnSession(options: TurnSessionOptions): TurnSession {
           keywords,
           ...(memoryTypes ? { memoryTypes } : {}),
           ...(dateRange ? { dateRange } : {}),
-          limit: boundedLimit(args.limit, 5, 15),
+          limit: boundedLimit(args.limit, DEFAULT_RECALL_LIMIT, MAX_RECALL_LIMIT),
           evidenceGate: recallEvidenceGate,
           signal: turn.lifecycle.signal,
         });

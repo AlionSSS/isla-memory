@@ -6,6 +6,7 @@ import { isCollectible } from '../config/config.js';
 import type { BotRegistry } from '../engine/registry.js';
 import { matchImemCommandText } from '../protocol/imem-command.js';
 import { oneBotSegments } from '../protocol/onebot.js';
+import { MAX_RECALL_LIMIT } from '../recall/turn-context.js';
 import type {
   AccessRole,
   BotRegistration,
@@ -218,6 +219,14 @@ function parseOptionalBudgetMs(raw: unknown): number | undefined {
   return Math.floor(raw);
 }
 
+function parseOptionalRecallLimit(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > MAX_RECALL_LIMIT) {
+    throw new ApiV1Error(400, 'invalid_parameters', `recallLimit must be an integer between 1 and ${MAX_RECALL_LIMIT}`);
+  }
+  return raw;
+}
+
 function parseTimestamp(raw: unknown, field: string): number {
   if (raw === undefined || raw === null) return Date.now();
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
@@ -397,6 +406,7 @@ export function createApiV1Handler(ctx: ApiV1Context) {
         const requester = parseRequester(body.requester);
         const recallMode = parseRecallMode(body.recallMode);
         const budgetMs = parseOptionalBudgetMs(body.budgetMs);
+        const recallLimit = parseOptionalRecallLimit(body.recallLimit);
         const trigger = parseTriggerEvent(body.triggerEvent, requester.userId);
         const result = await ctx.turnSession.openTurn({
           botId: resolved.botId,
@@ -405,6 +415,7 @@ export function createApiV1Handler(ctx: ApiV1Context) {
           requester,
           recallMode,
           ...(budgetMs !== undefined ? { budgetMs } : {}),
+          ...(recallLimit !== undefined ? { recallLimit } : {}),
           trigger,
         });
         if (result.skipped) {

@@ -82,9 +82,11 @@ function stepDown(weight: number): number {
   return slotWeights[index < 0 ? slotWeights.length - 1 : Math.min(index + 1, slotWeights.length - 1)]!;
 }
 export const recallEvidenceGate = Object.freeze({ minVectorCosine: 0.50, minLexicalCoverage: 0.70 });
-const candidateLimit = 10;
-const injectionLimit = 5;
-const injectionChars = 1_800;
+export const DEFAULT_RECALL_LIMIT = 5;
+export const MAX_RECALL_LIMIT = 15;
+const baseCandidateLimit = 10;
+const baseInjectionChars = 1_800;
+const charsPerRecallItem = 360;
 const candidateChars = 600;
 const personaCardChars = 600;
 const personaTotalChars = 1_800;
@@ -109,10 +111,14 @@ function bodyText(content: string, max: number): string {
 /** A query slot: 100 characters; greeting-only and placeholder-only messages are dropped. */
 const queryText = (content: string) => bodyText(content, queryChars);
 
-function selectCandidates(items: readonly SearchMemoryItem[]): SearchMemoryItem[] {
+function selectCandidates(
+  items: readonly SearchMemoryItem[],
+  limit: number,
+  charBudget: number,
+): SearchMemoryItem[] {
   const selected: SearchMemoryItem[] = [];
   const seen = new Set<string>();
-  let remaining = injectionChars;
+  let remaining = charBudget;
   for (const item of items) {
     if (item.content.length > candidateChars) continue;
     const key = foldKey(item.content);
@@ -120,7 +126,7 @@ function selectCandidates(items: readonly SearchMemoryItem[]): SearchMemoryItem[
     seen.add(key);
     remaining -= item.content.length;
     selected.push(item);
-    if (selected.length === injectionLimit) break;
+    if (selected.length === limit) break;
   }
   return selected;
 }
@@ -255,7 +261,12 @@ export function createTurnContext(deps: TurnContextDeps) {
   async function runContextualRecall(
     ctx: AccessContext,
     trigger: RecallTrigger,
-    options: { readonly mode: 'turn_profile' | 'auto_recall'; readonly budgetMs: number; readonly lifecycle: AbortSignal },
+    options: {
+      readonly mode: 'turn_profile' | 'auto_recall';
+      readonly budgetMs: number;
+      readonly recallLimit: number;
+      readonly lifecycle: AbortSignal;
+    },
   ): Promise<RecallResult> {
     const empty: RecallResult = { candidates: [], contextIds: [], sources: [] };
     const question = useful(trigger.text ?? '');
@@ -366,6 +377,8 @@ export function createTurnContext(deps: TurnContextDeps) {
       signal.throwIfAborted();
       let searchItems: readonly SearchMemoryItem[] = [];
       let searchSources: readonly ReplySource[] = [];
+      const candidateLimit = Math.max(baseCandidateLimit, options.recallLimit * 2);
+      const injectionChars = Math.max(baseInjectionChars, options.recallLimit * charsPerRecallItem);
       if (options.mode === 'auto_recall' && question && keywords.length > 0) {
         const res = await searchRanked(ctx, {
           keywords,
@@ -401,7 +414,7 @@ export function createTurnContext(deps: TurnContextDeps) {
         participantProfilesTruncated = participants.truncated;
       }
 
-      const candidates = selectCandidates(searchItems);
+      const candidates = selectCandidates(searchItems, options.recallLimit, injectionChars);
       const keptIds = new Set(candidates.map((c) => c.id));
       const filteredSources = searchSources.filter((src) => keptIds.has(src.id));
 
@@ -420,13 +433,14 @@ export function createTurnContext(deps: TurnContextDeps) {
 
   async function prepareTurnContext(
     ctx: AccessContext,
-    { mode, turn, budgetMs = 2_500, signal }: PrepareTurnContextOptions,
+    { mode, turn, budgetMs = 2_500, recallLimit = DEFAULT_RECALL_LIMIT, signal }: PrepareTurnContextOptions,
   ): Promise<PreparedTurnContext> {
     access.authorize(ctx, 'read_memory');
     if (turn !== undefined) access.authorize(ctx, 'read_raw_episode');
     if (
       (mode !== 'turn_profile' && mode !== 'auto_recall')
       || !Number.isSafeInteger(budgetMs) || budgetMs < 1 || budgetMs > 30_000
+      || !Number.isSafeInteger(recallLimit) || recallLimit < 1 || recallLimit > MAX_RECALL_LIMIT
     ) {
       throw new TypeError('Invalid turn context options');
     }
@@ -446,6 +460,7 @@ export function createTurnContext(deps: TurnContextDeps) {
       ? await runContextualRecall(ctx, turnTrigger(selfId, ctx, turn), {
           mode,
           budgetMs,
+          recallLimit,
           lifecycle: signal ?? new AbortController().signal,
         })
       : undefined;

@@ -39,6 +39,7 @@ function makeOpenRequest(index, overrides = {}) {
     chat: overrides.chat ?? { chatId: `group_${index}`, chatType: 'group' },
     requester: overrides.requester ?? { userId: `user_${index}`, role: 'user' },
     recallMode: overrides.recallMode ?? 'session_only',
+    ...(overrides.recallLimit !== undefined ? { recallLimit: overrides.recallLimit } : {}),
     trigger: {
       messageId: overrides.messageId ?? `msg_${index}`,
       senderId: overrides.senderId ?? `user_${index}`,
@@ -320,5 +321,74 @@ test('TurnSession enforces maxTurns capacity by sweeping expired, invalidated, a
   } finally {
     session.dispose();
     await env.cleanup();
+  }
+});
+
+test('TurnSession forwards recallLimit and rounds score to 4 decimals in openTurn and search_memory', async () => {
+  const seenPrepareOptions = [];
+  const seenSearchOptions = [];
+  const fakeItem = {
+    id: 'sem_1',
+    type: 'semantic',
+    category: 'domain_fact',
+    updated: '2026-12-01',
+    source: 'group:g1',
+    content: 'server runs on port 17422',
+    score: 0.0328499,
+  };
+  const fakeEngine = {
+    async ingestTriggerEvent() {
+      return { status: 'persisted' };
+    },
+    beginTrackedReply() {
+      return {
+        addSources() {},
+        recordSources() {},
+        recordDeliveredReply() {
+          return { persisted: true };
+        },
+        invalidate() {},
+      };
+    },
+    async prepareTurnContext(_ctx, options) {
+      seenPrepareOptions.push(options);
+      return { profiles: [], memoryCandidates: [fakeItem], sources: [] };
+    },
+    async searchMemory(_ctx, options) {
+      seenSearchOptions.push(options);
+      return { items: [fakeItem], sources: [] };
+    },
+  };
+  const registry = {
+    async getEngine() {
+      return fakeEngine;
+    },
+    createAccessContext(_bot, init) {
+      return { ...init };
+    },
+    onBotInvalidated() {
+      return () => {};
+    },
+  };
+  const session = createTurnSession({ registry, ttlMs: 60_000, sweepIntervalMs: 0 });
+  try {
+    const opened = await session.openTurn(makeOpenRequest(1, { recallMode: 'auto_recall', recallLimit: 10 }));
+    assert.equal(seenPrepareOptions[0].recallLimit, 10);
+    assert.equal(opened.context.memoryCandidates[0].score, 0.0328);
+
+    const searchDefault = await session.runTool(opened.turnId, 'search_memory', { keywords: ['port'] });
+    assert.equal(seenSearchOptions[0].limit, 5);
+    assert.equal(searchDefault.items[0].score, 0.0328);
+
+    const searchCustom = await session.runTool(opened.turnId, 'search_memory', { keywords: ['port'], limit: 12 });
+    assert.equal(seenSearchOptions[1].limit, 12);
+    assert.equal(searchCustom.items[0].score, 0.0328);
+
+    await assert.rejects(
+      () => session.openTurn(makeOpenRequest(2, { recallMode: 'auto_recall', recallLimit: 16 })),
+      (err) => err instanceof TurnSessionError && err.code === 'invalid_parameters',
+    );
+  } finally {
+    session.dispose();
   }
 });

@@ -606,6 +606,7 @@ export interface PrepareTurnContextOptions {
   /** Only the trusted host supplies these original message segments for a persisted inbound turn. */
   readonly turn?: { readonly messageId: string; readonly message: NonNullable<OneBotV11Event['message']> };
   readonly budgetMs?: number;
+  readonly recallLimit?: number;
   readonly signal?: AbortSignal;
 }
 

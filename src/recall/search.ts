@@ -25,6 +25,7 @@ import type {
 export const MAX_RETRIEVAL_QUERIES = 10;
 const MIN_LIMIT = 1;
 const MAX_LIMIT = 15;
+const MAX_INTERNAL_LIMIT = 30;
 const DEFAULT_LIMIT = 5;
 const COOCCURRENCE_BONUS = 0.25;
 const DAY_MS = 86_400_000;
@@ -373,7 +374,7 @@ export function createMemorySearch(params: {
       readonly anchors?: readonly number[];
     },
   ): Promise<SearchMemoryResult> {
-    const result = await searchRankedInternal(ctx, options, controls, false);
+    const result = await searchRankedInternal(ctx, options, controls, false, false, MAX_INTERNAL_LIMIT);
     return { items: result.items, sources: result.sources };
   }
 
@@ -399,6 +400,7 @@ export function createMemorySearch(params: {
     },
     diagnostic = false,
     inspectFiltered = false,
+    maxLimit = MAX_LIMIT,
   ): Promise<DiagnosticSearchResult> {
     access.authorize(ctx, 'read_memory');
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
@@ -431,8 +433,8 @@ export function createMemorySearch(params: {
     }
     const dateRange = normalizeDateRange(options.dateRange);
     const limit = options.limit ?? DEFAULT_LIMIT;
-    if (!Number.isSafeInteger(limit) || limit < MIN_LIMIT || limit > MAX_LIMIT) {
-      throw new RangeError(`limit must be an integer between ${MIN_LIMIT} and ${MAX_LIMIT}`);
+    if (!Number.isSafeInteger(limit) || limit < MIN_LIMIT || limit > maxLimit) {
+      throw new RangeError(`limit must be an integer between ${MIN_LIMIT} and ${maxLimit}`);
     }
     const retrievalMode = options.retrievalMode ?? 'hybrid';
     if (retrievalMode !== 'hybrid' && retrievalMode !== 'fts') {
